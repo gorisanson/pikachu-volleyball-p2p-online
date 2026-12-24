@@ -9,6 +9,7 @@ import {
 import { Cloud, Wave } from '../offline_version_js/cloud_and_wave.js';
 import { PikaPhysics } from '../offline_version_js/physics.js';
 import { convert5bitNumberToUserInput } from '../utils/input_conversion.js';
+import { ReplayCheckpoints } from './replay_checkpoints.js';
 import {
   noticeEndOfReplay,
   moveScrubberTo,
@@ -55,7 +56,7 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
       getInput: () => {},
     };
     this.keyboardArray = [this.player1Keyboard, this.player2Keyboard];
-    this.willDisplayChat = true;
+    this.willUpdateUI = true;
 
     const fakeSound = {
       play: () => {},
@@ -87,6 +88,7 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
     };
 
     this.initializeForReplay();
+    this.checkpoints = new ReplayCheckpoints(this);
   }
 
   /**
@@ -106,13 +108,9 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
     this.optionsCounter = 0;
 
     // Set the same RNG (used for the game) for both peers
-    const customRng = seedrandom.alea(this.roomId.slice(10));
-    setCustomRng(customRng);
+    this.setGameRng(true);
 
-    // Set the same RNG (used for displaying chat messages) for both peers
-    const rngForPlayer1Chat = seedrandom.alea(this.roomId.slice(10, 15));
-    const rngForPlayer2Chat = seedrandom.alea(this.roomId.slice(15));
-    setChatRngs(rngForPlayer1Chat, rngForPlayer2Chat);
+    this.resetChatRngs();
 
     // Reinitialize things which needs exact RNG
     this.view.game.cloudArray = [];
@@ -150,6 +148,33 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
   }
 
   /**
+   * Set the RNG used for the game
+   * @param {object | boolean} state RNG state to continue from, or true to start from the seed
+   */
+  setGameRng(state) {
+    this.gameRng = seedrandom.alea(this.roomId.slice(10), { state });
+    setCustomRng(this.gameRng);
+  }
+
+  resetChatRngs() {
+    // Set the same RNG (used for displaying chat messages) for both peers
+    const rngForPlayer1Chat = seedrandom.alea(this.roomId.slice(10, 15));
+    const rngForPlayer2Chat = seedrandom.alea(this.roomId.slice(15));
+    setChatRngs(rngForPlayer1Chat, rngForPlayer2Chat);
+  }
+
+  displayPlayerLabels() {
+    if (this.nicknames) {
+      displayNicknameFor(this.nicknames[0], this.isRoomCreatorPlayer2);
+      displayNicknameFor(this.nicknames[1], !this.isRoomCreatorPlayer2);
+    }
+    if (this.partialPublicIPs) {
+      displayPartialIPFor(this.partialPublicIPs[0], this.isRoomCreatorPlayer2);
+      displayPartialIPFor(this.partialPublicIPs[1], !this.isRoomCreatorPlayer2);
+    }
+  }
+
+  /**
    * Override the "intro" method in the super class.
    * It is to ask for one more game with the peer after quick match game ends.
    * @type {GameState}
@@ -157,20 +182,7 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
   intro() {
     if (this.frameCounter === 0) {
       this.selectedWithWho = 0;
-      if (this.nicknames) {
-        displayNicknameFor(this.nicknames[0], this.isRoomCreatorPlayer2);
-        displayNicknameFor(this.nicknames[1], !this.isRoomCreatorPlayer2);
-      }
-      if (this.partialPublicIPs) {
-        displayPartialIPFor(
-          this.partialPublicIPs[0],
-          this.isRoomCreatorPlayer2
-        );
-        displayPartialIPFor(
-          this.partialPublicIPs[1],
-          !this.isRoomCreatorPlayer2
-        );
-      }
+      this.displayPlayerLabels();
     }
     super.intro();
   }
@@ -185,33 +197,38 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
     super.menu();
     if (this.selectedWithWho !== selectedWithWho) {
       this.isRoomCreatorPlayer2 = !this.isRoomCreatorPlayer2;
-      if (this.nicknames) {
-        displayNicknameFor(this.nicknames[0], this.isRoomCreatorPlayer2);
-        displayNicknameFor(this.nicknames[1], !this.isRoomCreatorPlayer2);
-      }
-      if (this.partialPublicIPs) {
-        displayPartialIPFor(
-          this.partialPublicIPs[0],
-          this.isRoomCreatorPlayer2
-        );
-        displayPartialIPFor(
-          this.partialPublicIPs[1],
-          !this.isRoomCreatorPlayer2
-        );
-      }
+      this.displayPlayerLabels();
     }
   }
 
   /**
-   * Game loop which play no sound, display no chat, does not move scrubber
+   * Go to the specific frame, starting from the nearest checkpoint before it
+   * @param {number} frameNumber
+   */
+  seekFrame(frameNumber) {
+    // Stop if sounds are playing
+    for (const prop in this.audio.sounds) {
+      this.audio.sounds[prop].stop();
+    }
+    this.checkpoints.restore(this, frameNumber);
+    this.resetChatRngs();
+    this.displayPlayerLabels();
+    for (let i = this.replayFrameCounter; i < frameNumber; i++) {
+      this.gameLoopSilent();
+    }
+  }
+
+  /**
+   * Game loop which play no sound, display no chat, does not move scrubber,
+   * does not show keyboard inputs
    */
   gameLoopSilent() {
     const audio = this.audio;
-    this.willDisplayChat = false;
+    this.willUpdateUI = false;
     // @ts-ignore
     this.audio = this.fakeAudio;
     this.gameLoop();
-    this.willDisplayChat = true;
+    this.willUpdateUI = true;
     this.audio = audio;
   }
 
@@ -225,7 +242,9 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
       return;
     }
 
-    moveScrubberTo(this.replayFrameCounter);
+    if (this.willUpdateUI) {
+      moveScrubberTo(this.replayFrameCounter);
+    }
 
     const usersInputNumber = this.inputs[this.replayFrameCounter];
     const player1Input = convert5bitNumberToUserInput(usersInputNumber >>> 5);
@@ -238,7 +257,9 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
     this.player2Keyboard.xDirection = player2Input.xDirection;
     this.player2Keyboard.yDirection = player2Input.yDirection;
     this.player2Keyboard.powerHit = player2Input.powerHit;
-    showKeyboardInputs(player1Input, player2Input);
+    if (this.willUpdateUI) {
+      showKeyboardInputs(player1Input, player2Input);
+    }
 
     let options = this.options[this.optionsCounter];
     while (options && options[0] === this.replayFrameCounter) {
@@ -283,7 +304,7 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
 
     let chat = this.chats[this.chatCounter];
     while (chat && chat[0] === this.replayFrameCounter) {
-      if (this.willDisplayChat) {
+      if (this.willUpdateUI) {
         displayChatMessageAt(chat[2], chat[1]);
       }
       this.chatCounter++;
@@ -294,5 +315,6 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
     this.physics.player1.isComputer = false;
     this.physics.player2.isComputer = false;
     super.gameLoop();
+    this.checkpoints.record(this);
   }
 }
