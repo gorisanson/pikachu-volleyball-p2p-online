@@ -23,6 +23,8 @@ import {
   hideNoticeEndOfReplay,
   noticeFileOpenError,
   adjustFPSInputValue,
+  moveScrubberTo,
+  showKeyboardInputs,
 } from './ui_replay.js';
 import '../../style.css';
 import { serialize } from '../utils/serialize.js';
@@ -154,6 +156,11 @@ class ReplayPlayer {
       for (let i = 0; i < frameNumber; i++) {
         this.pikaVolley.gameLoopSilent();
       }
+      moveScrubberTo(this.pikaVolley.replayFrameCounter);
+      showKeyboardInputs(
+        this.pikaVolley.player1Keyboard,
+        this.pikaVolley.player2Keyboard
+      );
       this.renderer.render(this.stage);
     }
     showTimeCurrent(this.pikaVolley.timeCurrent);

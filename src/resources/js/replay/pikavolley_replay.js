@@ -55,7 +55,7 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
       getInput: () => {},
     };
     this.keyboardArray = [this.player1Keyboard, this.player2Keyboard];
-    this.willDisplayChat = true;
+    this.willUpdateUI = true;
 
     const fakeSound = {
       play: () => {},
@@ -203,15 +203,16 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
   }
 
   /**
-   * Game loop which play no sound, display no chat, does not move scrubber
+   * Game loop which play no sound, display no chat, does not move scrubber,
+   * does not show keyboard inputs
    */
   gameLoopSilent() {
     const audio = this.audio;
-    this.willDisplayChat = false;
+    this.willUpdateUI = false;
     // @ts-ignore
     this.audio = this.fakeAudio;
     this.gameLoop();
-    this.willDisplayChat = true;
+    this.willUpdateUI = true;
     this.audio = audio;
   }
 
@@ -225,7 +226,9 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
       return;
     }
 
-    moveScrubberTo(this.replayFrameCounter);
+    if (this.willUpdateUI) {
+      moveScrubberTo(this.replayFrameCounter);
+    }
 
     const usersInputNumber = this.inputs[this.replayFrameCounter];
     const player1Input = convert5bitNumberToUserInput(usersInputNumber >>> 5);
@@ -238,7 +241,9 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
     this.player2Keyboard.xDirection = player2Input.xDirection;
     this.player2Keyboard.yDirection = player2Input.yDirection;
     this.player2Keyboard.powerHit = player2Input.powerHit;
-    showKeyboardInputs(player1Input, player2Input);
+    if (this.willUpdateUI) {
+      showKeyboardInputs(player1Input, player2Input);
+    }
 
     let options = this.options[this.optionsCounter];
     while (options && options[0] === this.replayFrameCounter) {
@@ -283,7 +288,7 @@ export class PikachuVolleyballReplay extends PikachuVolleyball {
 
     let chat = this.chats[this.chatCounter];
     while (chat && chat[0] === this.replayFrameCounter) {
-      if (this.willDisplayChat) {
+      if (this.willUpdateUI) {
         displayChatMessageAt(chat[2], chat[1]);
       }
       this.chatCounter++;
