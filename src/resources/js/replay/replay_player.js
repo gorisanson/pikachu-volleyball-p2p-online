@@ -149,13 +149,8 @@ class ReplayPlayer {
     hideNoticeEndOfReplay();
     this.ticker.stop();
 
-    // Cleanup previous pikaVolley
-    this.pikaVolley.initializeForReplay();
-
+    this.pikaVolley.seekFrame(frameNumber);
     if (frameNumber > 0) {
-      for (let i = 0; i < frameNumber; i++) {
-        this.pikaVolley.gameLoopSilent();
-      }
       moveScrubberTo(this.pikaVolley.replayFrameCounter);
       showKeyboardInputs(
         this.pikaVolley.player1Keyboard,
